@@ -1,7 +1,7 @@
-github.com/adbc-drivers/driverbase-go/driverbase v0.0.0-20261109034954-869784ceb17f h1:7/41nOitHEQzFzDyg5liqHr8sH9t4xog1flO/7B4csM=
-github.com/adbc-drivers/driverbase-go/driverbase v0.0.0-20261109034954-869784ceb17f/go.mod h1:Iq2vBNhx8fG1Zcqp20HLVOoOJu9ezxkxoABnoDavCwk=
-github.com/adbc-drivers/driverbase-go/sqlwrapper v0.0.0-20261109034954-869784ceb17f h1:Onusam1C8uOAAKs4rxM/DST1x2abqEDZglHC94y2BZk=
-github.com/adbc-drivers/driverbase-go/sqlwrapper v0.0.0-20261109034954-869784ceb17f/go.mod h1:NRk0CLQ5oIfR7eoK9ymDH7lLrpOxRvcTu5SBM2Y4hGQ=
+github.com/adbc-drivers/driverbase-go/driverbase v0.0.0-20261130215847-58524b07f082 h1:L8OffkNUNorKxhmjNPnH+AEWWEmFa8OUAFyIh0dE/w4=
+github.com/adbc-drivers/driverbase-go/driverbase v0.0.0-20261130215847-58524b07f082/go.mod h1:iFR4aP5w9VhNn/ds9r7jQx386eVH4PM4mXPJIGGMTWY=
+github.com/adbc-drivers/driverbase-go/sqlwrapper v0.0.0-20261130215847-58524b07f082 h1:0hQc3Z77kjRIgneHnROhTwP/DhjIGrLbMvHh1xJSmgY=
+github.com/adbc-drivers/driverbase-go/sqlwrapper v0.0.0-20261130215847-58524b07f082/go.mod h1:MV22HeBfqBhHxvHNz/qX+Dr9kAO1vHSwAmoND29Czvk=
 github.com/adbc-drivers/driverbase-go/testutil v0.0.0-20260621223149-c33f25554eb6 h1:PWRJDzEV1EHYxj6b5zcZ9NhRRo8XaHvC02fvx55I5Wk=
 github.com/adbc-drivers/driverbase-go/testutil v0.0.0-20260621223149-c33f25554eb6/go.mod h1:cS1MYILY58NKS7jW3NayW6jKTU1Bj07DVqaTQIXWlpU=
 github.com/adbc-drivers/driverbase-go/validation v0.0.0-20260621223149-c33f25554eb6 h1:j09ARboeMh3H/y728bp/U2s/NMhYeevMtqEDB63Ln+U=
@@ -123,8 +123,8 @@ golang.org/x/crypto v0.0.0-20210921155107-089bfa567519/go.mod h1:GvvjBRRGRdwPK5y
 golang.org/x/crypto v0.6.0/go.mod h1:OFC/31mSvZgRz0V1QTNCzfAI1aIRzbiufJtkMIlEp58=
 golang.org/x/crypto v0.59.0 h1:xS2jhqYbzNrpvkWP2YTDf4TJwBy3ykR03i8vFDxEc7c=
 golang.org/x/crypto v0.59.0/go.mod h1:veDyUwATGs3c+vN3VfTbzViMGXeTBk3WyhBOkn+F/4U=
-golang.org/x/exp v0.0.0-20261109185158-a52e3aef5920 h1:qr+tk4P56rtbVVAJDyAr5LAOiaD/XhZCoRTr4SfLxAk=
-golang.org/x/exp v0.0.0-20261109185158-a52e3aef5920/go.mod h1:J3U+E8RzytcGvwz+uJuAP4zULJ2TkAQBnmPZMexpdXs=
+golang.org/x/exp v0.0.0-20261113113407-e3970619a1a4 h1:lfvjMWyv5q5oJgIhGfBDf7Szvu8POtgSpMy2XbXlEFs=
+golang.org/x/exp v0.0.0-20261113113407-e3970619a1a4/go.mod h1:J3U+E8RzytcGvwz+uJuAP4zULJ2TkAQBnmPZMexpdXs=
 golang.org/x/mod v0.6.0-dev.0.20220419223038-86c51ed26bb4/go.mod h1:jJ57K6gSWd91VN4djpZkiMVwK6gcyfeH4XE8wZrZaV4=
 golang.org/x/mod v0.43.0 h1:MFuq5J6s35W9D3IjkwyWc9vHh0nENOrt5K8Iof4ofmg=
 golang.org/x/mod v0.43.0/go.mod h1:4ec1JnuyBz5+FIVhg86UsA39YG8BpnrZdJYSNHmGzHY=
