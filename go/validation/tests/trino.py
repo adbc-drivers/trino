@@ -48,6 +48,10 @@ class TrinoQuirks(model.DriverQuirks):
         secondary_schema="secondschema",
         secondary_catalog="secondmemory",
         secondary_catalog_schema="myschema",
+        supported_info_fields={
+            "sql_schema_term": "schema",
+            "sql_catalog_term": "catalog",
+        },
         supported_xdbc_fields=[],
     )
     setup = model.DriverSetup(
