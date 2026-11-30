@@ -12,10 +12,14 @@
 # See the License for the specific language governing permissions and
 # limitations under the License.
 
+import concurrent.futures
 import json
 import os
 import ssl
+import threading
+import time
 import urllib.request
+import uuid
 
 import adbc_driver_manager
 import adbc_driver_manager.dbapi
@@ -241,3 +245,68 @@ def test_statement_reserved_http_header(driver, conn) -> None:
         cursor.adbc_statement.set_options(
             **{"trino.http_header.X-Trino-Catalog": "other"}
         )
+
+
+@pytest.mark.parametrize("streaming", [False, True], ids=["execute", "stream"])
+def test_cancel_active_query(driver, conn_factory, streaming: bool) -> None:
+    marker = f"/* cancel_{uuid.uuid4().hex} */"
+    projection = "random()" if streaming else "sum(random())"
+    query = (
+        f"{marker} SELECT {projection} FROM UNNEST(sequence(1, 10000)) a(x) "
+        "CROSS JOIN UNNEST(sequence(1, 10000)) b(y)"
+    )
+    reading = threading.Event()
+    with (
+        conn_factory() as target,
+        conn_factory() as observer,
+        target.cursor() as cursor,
+        observer.cursor() as monitor,
+        concurrent.futures.ThreadPoolExecutor(max_workers=1) as executor,
+    ):
+
+        def run():
+            cursor.execute(query)
+            reading.set()
+            for _ in cursor.fetch_record_batch():
+                pass
+
+        execution = executor.submit(run)
+        if streaming:
+            assert reading.wait(30)
+
+        deadline = time.monotonic() + 30
+        while time.monotonic() < deadline:
+            monitor.execute(
+                "SELECT query_id FROM system.runtime.queries "
+                f"WHERE starts_with(query, '{marker}') AND state = 'RUNNING'"
+            )
+            row = monitor.fetchone()
+            if row:
+                break
+            time.sleep(0.1)
+        else:
+            pytest.fail("coordinator never reported the target query as running")
+        assert reading.is_set() == streaming
+
+        cursor.adbc_cancel()
+        with pytest.raises(
+            OSError if streaming else adbc_driver_manager.Error,
+            match="cancelled",
+        ):
+            execution.result(timeout=30)
+
+        deadline = time.monotonic() + 20
+        while time.monotonic() < deadline:
+            monitor.execute(
+                "SELECT state, error_code FROM system.runtime.queries "
+                f"WHERE query_id = '{row[0]}'"
+            )
+            if monitor.fetchone() == ("FAILED", "USER_CANCELED"):
+                break
+            time.sleep(0.1)
+        else:
+            pytest.fail("coordinator did not cancel the target query")
+
+        # ensure connection is still usable
+        cursor.execute("SELECT 1")
+        assert cursor.fetchone() == (1,)
