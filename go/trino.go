@@ -36,6 +36,7 @@ import (
 	"github.com/apache/arrow-go/v18/arrow"
 	"github.com/apache/arrow-go/v18/arrow/array"
 	"github.com/apache/arrow-go/v18/arrow/extensions"
+	"github.com/apache/arrow-go/v18/arrow/flight/flightsql"
 	"github.com/apache/arrow-go/v18/arrow/memory"
 	"github.com/google/uuid"
 )
@@ -716,9 +717,11 @@ func newDriver(alloc memory.Allocator, dbFactory *TrinoDBFactory) driverbase.Dri
 		WithStatementFactory(factory).
 		WithErrorInspector(TrinoErrorInspector{})
 	driver.DriverInfo.MustRegister(map[adbc.InfoCode]any{
-		adbc.InfoDriverName:      "ADBC Driver Foundry Driver for Trino",
-		adbc.InfoVendorSql:       true,
-		adbc.InfoVendorSubstrait: false,
+		adbc.InfoDriverName:                         "ADBC Driver Foundry Driver for Trino",
+		adbc.InfoVendorSql:                          true,
+		adbc.InfoVendorSubstrait:                    false,
+		adbc.InfoCode(flightsql.SqlInfoSchemaTerm):  "schema",
+		adbc.InfoCode(flightsql.SqlInfoCatalogTerm): "catalog",
 	})
 
 	return &trinoDriver{Driver: driver}
