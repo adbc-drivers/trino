@@ -25,7 +25,7 @@ require (
 	github.com/apache/arrow-go/v18 v18.9.0
 	github.com/google/uuid v1.6.0
 	github.com/stretchr/testify v1.12.1
-	github.com/trinodb/trino-go-client v1.5.0
+	github.com/trinodb/trino-go-client v1.6.0
 	github.com/zalando/go-keyring v0.2.8
 	golang.org/x/net v0.63.0
 )
