@@ -17,8 +17,8 @@ module github.com/adbc-drivers/trino
 go 1.27.5
 
 require (
-	github.com/adbc-drivers/driverbase-go/driverbase v0.0.0-20261207060700-0abc45230fde
-	github.com/adbc-drivers/driverbase-go/sqlwrapper v0.0.0-20261207060700-0abc45230fde
+	github.com/adbc-drivers/driverbase-go/driverbase v0.0.0-20261208210242-7b9c174d19f1
+	github.com/adbc-drivers/driverbase-go/sqlwrapper v0.0.0-20261208210242-7b9c174d19f1
 	github.com/adbc-drivers/driverbase-go/testutil v0.0.0-20260621223149-c33f25554eb6
 	github.com/adbc-drivers/driverbase-go/validation v0.0.0-20260621223149-c33f25554eb6
 	github.com/apache/arrow-adbc/go/adbc v1.13.0
