@@ -646,6 +646,7 @@ func (f *trinoConnectionFactory) CreateDatabase(database *sqlwrapper.DatabaseImp
 // with. Like the other options, they cannot be changed afterwards.
 type trinoDatabase struct {
 	*sqlwrapper.DatabaseImplBase
+
 	options map[string]string
 }
 

@@ -689,6 +689,7 @@ func (s *TrinoTests) TestSelect() {
 
 type TrinoTestSuite struct {
 	suite.Suite
+
 	dsn    string
 	mem    *memory.CheckedAllocator
 	ctx    context.Context
