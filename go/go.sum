@@ -1,7 +1,7 @@
-github.com/adbc-drivers/driverbase-go/driverbase v0.0.0-20261207060700-0abc45230fde h1:WZv9YWvcyYvQ3QCp6+2bIm2jHesZGYcZ+KwxHZac9wY=
-github.com/adbc-drivers/driverbase-go/driverbase v0.0.0-20261207060700-0abc45230fde/go.mod h1:iFR4aP5w9VhNn/ds9r7jQx386eVH4PM4mXPJIGGMTWY=
-github.com/adbc-drivers/driverbase-go/sqlwrapper v0.0.0-20261207060700-0abc45230fde h1:aqoGQNRMn85BqhsELh7zfMtj5E9TKlEfvNsoHKOK29A=
-github.com/adbc-drivers/driverbase-go/sqlwrapper v0.0.0-20261207060700-0abc45230fde/go.mod h1:MV22HeBfqBhHxvHNz/qX+Dr9kAO1vHSwAmoND29Czvk=
+github.com/adbc-drivers/driverbase-go/driverbase v0.0.0-20261208210242-7b9c174d19f1 h1:ukEcb4stuDs+88nOU+j6PV01UpP6du8OK/ExDTUlfEA=
+github.com/adbc-drivers/driverbase-go/driverbase v0.0.0-20261208210242-7b9c174d19f1/go.mod h1:iFR4aP5w9VhNn/ds9r7jQx386eVH4PM4mXPJIGGMTWY=
+github.com/adbc-drivers/driverbase-go/sqlwrapper v0.0.0-20261208210242-7b9c174d19f1 h1:wb7z+2pPxVmnwJNwo56yStfy9GjBaZVpsYcP4U04miI=
+github.com/adbc-drivers/driverbase-go/sqlwrapper v0.0.0-20261208210242-7b9c174d19f1/go.mod h1:MV22HeBfqBhHxvHNz/qX+Dr9kAO1vHSwAmoND29Czvk=
 github.com/adbc-drivers/driverbase-go/testutil v0.0.0-20260621223149-c33f25554eb6 h1:PWRJDzEV1EHYxj6b5zcZ9NhRRo8XaHvC02fvx55I5Wk=
 github.com/adbc-drivers/driverbase-go/testutil v0.0.0-20260621223149-c33f25554eb6/go.mod h1:cS1MYILY58NKS7jW3NayW6jKTU1Bj07DVqaTQIXWlpU=
 github.com/adbc-drivers/driverbase-go/validation v0.0.0-20260621223149-c33f25554eb6 h1:j09ARboeMh3H/y728bp/U2s/NMhYeevMtqEDB63Ln+U=
