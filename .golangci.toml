@@ -26,6 +26,7 @@ uniq-by-line = false
 
 [linters]
 enable = [
+  "embeddedstructfieldcheck",  # LLM-ism: putting fields above embedded fields
   "errcheck",
   "govet",
   "ineffassign",
@@ -35,6 +36,9 @@ enable = [
   "staticcheck",
   "unused",
 ]
+
+[linters.settings.embeddedstructfieldcheck]
+forbid-mutex = true
 
 [linters.settings.govet]
 # appears to be broken in go 1.27
