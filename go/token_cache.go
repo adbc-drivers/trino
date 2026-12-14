@@ -122,8 +122,8 @@ func openBrowserOrPrint(open trino.RedirectHandler, w io.Writer) trino.RedirectH
 // one logs in, the others wait for its token rather than also opening the
 // browser. The custom client, which holds the options that are not in dsn
 // (headers, timeouts and TLS), completes the configuration.
-func (f *TrinoDBFactory) externalAuthConnector(cfg *trino.Config, dsn, tokenCacheMode string, logger *slog.Logger) (*trino.Connector, error) {
-	key := tokenCacheMode + "|" + dsn + "|" + cfg.CustomClientName
+func (f *TrinoDBFactory) externalAuthConnector(cfg *trino.Config, dsn, tokenCacheMode, clientKey string, logger *slog.Logger) (*trino.Connector, error) {
+	key := tokenCacheMode + "|" + dsn + "|" + clientKey
 	if connector, ok := f.connectors.Load(key); ok {
 		return connector.(*trino.Connector), nil
 	}

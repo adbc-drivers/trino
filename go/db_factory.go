@@ -50,31 +50,27 @@ type TrinoDBFactory struct {
 	// authentication, and tokenCaches a token cache per server and user.
 	connectors  sync.Map
 	tokenCaches sync.Map
+	// Databases with matching HTTP settings share a transport and its idle connections.
+	httpClients sync.Map
 }
-
-type customClientRegistration struct {
-	mu         sync.Mutex
-	registered bool
-}
-
-var (
-	customClientRegistrations sync.Map
-)
 
 // NewTrinoDBFactory creates a new TrinoDBFactory.
 func NewTrinoDBFactory() *TrinoDBFactory {
 	return &TrinoDBFactory{}
 }
 
-// CreateDB creates a *sql.DB using sql.Open with a Trino-specific DSN.
-func (f *TrinoDBFactory) CreateDB(ctx context.Context, driverName string, opts map[string]string, logger *slog.Logger) (*sql.DB, error) {
+// CreateDB opens a database from the parsed Trino configuration.
+func (f *TrinoDBFactory) CreateDB(ctx context.Context, _ string, opts map[string]string, logger *slog.Logger) (*sql.DB, error) {
 	dsn, err := f.BuildTrinoDSN(opts)
 	if err != nil {
 		return nil, err
 	}
 
-	// Register custom HTTP client to prevent infrastructure timeouts
-	cfg, err := f.registerCustomClientForTimeout(dsn, opts)
+	cfg, err := trino.ParseDSN(dsn)
+	if err != nil {
+		return nil, fmt.Errorf("failed to parse DSN: %v", err)
+	}
+	clientKey, err := f.configureHTTPClient(cfg, opts)
 	if err != nil {
 		return nil, err
 	}
@@ -87,31 +83,20 @@ func (f *TrinoDBFactory) CreateDB(ctx context.Context, driverName string, opts m
 		options[optionTokenCache] = tokenCache
 	}
 	cfg.ExternalAuthentication = externalAuth
-	if !externalAuth {
-		dsn, err := cfg.FormatDSN()
-		if err != nil {
-			return nil, err
-		}
-		return sql.Open(driverName, dsn)
+	var connector *trino.Connector
+	if externalAuth {
+		connector, err = f.externalAuthConnector(cfg, dsn, tokenCache, clientKey, logger)
+	} else {
+		connector, err = trino.NewConnector(cfg)
 	}
-
-	// A TokenCache cannot be expressed in a DSN, so the database is opened
-	// from a Connector for the configuration parsed above.
-	connector, err := f.externalAuthConnector(cfg, dsn, tokenCache, logger)
 	if err != nil {
 		return nil, err
 	}
 	return sql.OpenDB(connector), nil
 }
 
-// registerCustomClientForTimeout creates and registers a custom HTTP client
-// This prevents infrastructure/network timeouts during long-running queries
-// It returns the configuration parsed from dsn, set to use that client.
-func (f *TrinoDBFactory) registerCustomClientForTimeout(dsn string, opts map[string]string) (*trino.Config, error) {
-	cfg, err := trino.ParseDSN(dsn)
-	if err != nil {
-		return nil, fmt.Errorf("failed to parse DSN: %v", err)
-	}
+// configureHTTPClient sets the shared client and returns its key for the OAuth connector cache.
+func (f *TrinoDBFactory) configureHTTPClient(cfg *trino.Config, opts map[string]string) (string, error) {
 	skipVerification := cfg.SSLVerification == trino.SSLVerificationNone
 
 	timeout := trino.DefaultQueryTimeout
@@ -124,25 +109,25 @@ func (f *TrinoDBFactory) registerCustomClientForTimeout(dsn string, opts map[str
 
 	tlsConfig, err := buildTLSConfig(transport.TLSClientConfig, cfg, skipVerification)
 	if err != nil {
-		return nil, err
+		return "", err
 	}
 	if tlsConfig != nil {
 		transport.TLSClientConfig = tlsConfig
 	}
 
-	var httpClientName strings.Builder
-	fmt.Fprintf(&httpClientName, "timeout=%s|skip_verification=%t|ssl_cert_path=%s|ssl_cert=%s",
+	var clientKey strings.Builder
+	fmt.Fprintf(&clientKey, "timeout=%s|skip_verification=%t|ssl_cert_path=%s|ssl_cert=%s",
 		timeout, skipVerification, cfg.SSLCertPath, cfg.SSLCert)
 	if tlsConfig != nil {
 		for _, cert := range tlsConfig.Certificates {
 			for _, der := range cert.Certificate {
-				fmt.Fprintf(&httpClientName, "|ssl_client_cert=%x", sha256.Sum256(der))
+				fmt.Fprintf(&clientKey, "|ssl_client_cert=%x", sha256.Sum256(der))
 			}
 		}
 	}
 	serverURL, err := driverbase.SafeParseURL(cfg.ServerURI)
 	if err != nil {
-		return nil, fmt.Errorf("could not parse Trino server URI: %w", err)
+		return "", fmt.Errorf("could not parse Trino server URI: %w", err)
 	}
 	rt := &headerTransport{
 		base:    transport,
@@ -150,7 +135,7 @@ func (f *TrinoDBFactory) registerCustomClientForTimeout(dsn string, opts map[str
 		host:    serverHost(serverURL),
 		headers: map[string]string{},
 	}
-	fmt.Fprintf(&httpClientName, "|scheme=%q|host=%q", rt.scheme, rt.host)
+	fmt.Fprintf(&clientKey, "|scheme=%q|host=%q", rt.scheme, rt.host)
 	seenHeaders := map[string]bool{}
 	for key, value := range opts {
 		switch {
@@ -160,10 +145,10 @@ func (f *TrinoDBFactory) registerCustomClientForTimeout(dsn string, opts map[str
 		case strings.HasPrefix(key, optionHTTPHeaderPrefix):
 			name, err := parseHeaderOption(key, value)
 			if err != nil {
-				return nil, fmt.Errorf("invalid option %s: %w", key, err)
+				return "", fmt.Errorf("invalid option %s: %w", key, err)
 			}
 			if seenHeaders[name] {
-				return nil, fmt.Errorf("invalid option %s: HTTP header %s is set more than once", key, name)
+				return "", fmt.Errorf("invalid option %s: HTTP header %s is set more than once", key, name)
 			}
 			seenHeaders[name] = true
 			// As for statement options, an empty value means the header is not set.
@@ -173,23 +158,22 @@ func (f *TrinoDBFactory) registerCustomClientForTimeout(dsn string, opts map[str
 		}
 	}
 	if len(rt.headers) > 0 {
-		// Hash the headers, as for the client certificate: their values may be
-		// secrets, and the client name ends up in the DSN.
+		// Keep potentially sensitive header values out of the cache key.
 		var headers strings.Builder
 		for _, name := range slices.Sorted(maps.Keys(rt.headers)) {
 			fmt.Fprintf(&headers, "%q:%q\n", name, rt.headers[name])
 		}
-		fmt.Fprintf(&httpClientName, "|headers=%x", sha256.Sum256([]byte(headers.String())))
+		fmt.Fprintf(&clientKey, "|headers=%x", sha256.Sum256([]byte(headers.String())))
 	}
 	customClient := &http.Client{
 		Timeout:   timeout,
 		Transport: rt,
 	}
-	if err := ensureCustomClientRegistered(httpClientName.String(), customClient); err != nil {
-		return nil, fmt.Errorf("failed to register custom HTTP client: %v", err)
-	}
-
-	cfg.CustomClientName = httpClientName.String()
+	key := clientKey.String()
+	shared, _ := f.httpClients.LoadOrStore(key, customClient)
+	cfg.HTTPClient = shared.(*http.Client)
+	// As before, the driver's client takes precedence over custom_client.
+	cfg.CustomClientName = ""
 	// The custom HTTP client now owns all TLS configuration.
 	cfg.SSLCertPath = ""
 	cfg.SSLCert = ""
@@ -199,7 +183,7 @@ func (f *TrinoDBFactory) registerCustomClientForTimeout(dsn string, opts map[str
 	cfg.SSLClientKey = ""
 	cfg.SSLVerification = ""
 
-	return cfg, nil
+	return key, nil
 }
 
 func buildTLSConfig(base *tls.Config, cfg *trino.Config, skipVerification bool) (*tls.Config, error) {
@@ -275,25 +259,6 @@ func loadSSLCert(cfg *trino.Config) ([]byte, error) {
 		return []byte(cfg.SSLCert), nil
 	}
 	return os.ReadFile(cfg.SSLCertPath)
-}
-
-func ensureCustomClientRegistered(name string, client *http.Client) error {
-	registrationAny, _ := customClientRegistrations.LoadOrStore(name, &customClientRegistration{})
-	registration := registrationAny.(*customClientRegistration)
-
-	registration.mu.Lock()
-	defer registration.mu.Unlock()
-
-	if registration.registered {
-		return nil
-	}
-
-	if err := trino.RegisterCustomClient(name, client); err != nil {
-		return err
-	}
-
-	registration.registered = true
-	return nil
 }
 
 // buildTrinoDSN constructs a Trino DSN from the provided options.

@@ -1007,11 +1007,16 @@ type fakeTrinoServer struct {
 
 	mu      sync.Mutex
 	headers map[string]http.Header
+	peers   map[string]string
 }
 
 func newFakeTrinoServer(t *testing.T) *fakeTrinoServer {
-	srv := &fakeTrinoServer{headers: map[string]http.Header{}}
-	srv.Server = httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+	return startFakeTrinoServer(t, httptest.NewServer)
+}
+
+func startFakeTrinoServer(t *testing.T, start func(http.Handler) *httptest.Server) *fakeTrinoServer {
+	srv := &fakeTrinoServer{headers: map[string]http.Header{}, peers: map[string]string{}}
+	srv.Server = start(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.URL.Path == "/v1/info" {
 			w.Header().Set("Content-Type", "application/json")
 			_, _ = io.WriteString(w, `{"starting": false}`)
@@ -1031,6 +1036,7 @@ func newFakeTrinoServer(t *testing.T) *fakeTrinoServer {
 			}
 			srv.mu.Lock()
 			srv.headers[string(query)] = r.Header.Clone()
+			srv.peers[string(query)] = r.RemoteAddr
 			srv.mu.Unlock()
 			nextURI := srv.URL + "/v1/statement/next?query=" + url.QueryEscape(string(query))
 			_, _ = fmt.Fprintf(w, `{
@@ -1098,6 +1104,102 @@ func openFakeTrino(t *testing.T, srv *fakeTrinoServer, opts map[string]string) a
 	require.NoError(t, err)
 	t.Cleanup(func() { require.NoError(t, stmt.Close(ctx)) })
 	return stmt
+}
+
+// queryPeer consumes the result and closes the database before the next
+// query, so only a shared transport can reuse the TCP connection.
+func (srv *fakeTrinoServer) queryPeer(t *testing.T, db *sql.DB, query string) string {
+	t.Helper()
+	defer testutil.CheckedClose(t, db)
+	var value int
+	require.NoError(t, db.QueryRowContext(t.Context(), query).Scan(&value))
+	srv.mu.Lock()
+	defer srv.mu.Unlock()
+	require.NotEmpty(t, srv.peers[query])
+	return srv.peers[query]
+}
+
+func TestHTTPTransportSharing(t *testing.T) {
+	srv := newFakeTrinoServer(t)
+	f := trino.NewTrinoDBFactory()
+	var wg sync.WaitGroup
+	var dbs [4]*sql.DB
+	var errs [4]error
+	for i := range dbs {
+		wg.Go(func() {
+			dbs[i], errs[i] = f.CreateDB(t.Context(), "trino", map[string]string{adbc.OptionKeyURI: srv.URL}, nil)
+		})
+	}
+	wg.Wait()
+	require.NoError(t, errors.Join(errs[:]...))
+	var first string
+	for i, db := range dbs {
+		peer := srv.queryPeer(t, db, fmt.Sprintf("SELECT %d", i))
+		if i == 0 {
+			first = peer
+		}
+		assert.Equal(t, first, peer)
+	}
+
+	query := func(sql, params string, opts map[string]string) string {
+		t.Helper()
+		opts[adbc.OptionKeyURI] = srv.URL + params
+		db, err := f.CreateDB(t.Context(), "trino", opts, nil)
+		require.NoError(t, err)
+		return srv.queryPeer(t, db, sql)
+	}
+	assert.Equal(t, first, query("SELECT 4", "?custom_client=unknown", map[string]string{}))
+	assert.NotEqual(t, first, query("SELECT 5", "?query_timeout=1m", map[string]string{}))
+	for _, tc := range []struct{ option, header string }{
+		{"trino.http_header.X-Gateway", "X-Gateway"},
+		{"trino.impersonation_user", "X-Trino-User"},
+	} {
+		var previous string
+		for _, user := range []string{"alice", "bob"} {
+			sql := "SELECT '" + tc.header + user + "'"
+			peer := query(sql, "", map[string]string{tc.option: user})
+			assert.NotEqual(t, first, peer)
+			assert.NotEqual(t, previous, peer)
+			assert.Equal(t, []string{user}, srv.header(t, sql, tc.header))
+			previous = peer
+		}
+	}
+}
+
+func TestOAuthConnectorHeaderIsolation(t *testing.T) {
+	srv := startFakeTrinoServer(t, httptest.NewTLSServer)
+	f := trino.NewTrinoDBFactory()
+	// Keep the DSN and token cache mode identical so only the HTTP client
+	// distinguishes the two OAuth connectors.
+	for i, gateway := range []string{"first", "second"} {
+		db, err := f.CreateDB(t.Context(), "trino", map[string]string{
+			adbc.OptionKeyURI:             srv.URL + "?externalAuthentication=true&SSLVerification=NONE",
+			"trino.token_cache":           "memory",
+			"trino.http_header.X-Gateway": gateway,
+		}, nil)
+		require.NoError(t, err)
+		query := fmt.Sprintf("SELECT %d", i)
+		srv.queryPeer(t, db, query)
+		assert.Equal(t, []string{gateway}, srv.header(t, query, "X-Gateway"))
+	}
+}
+
+func TestHTTPTransportFactoryIsolation(t *testing.T) {
+	srv := newFakeTrinoServer(t)
+	query := func(sql string) string {
+		t.Helper()
+		db, err := trino.NewTrinoDBFactory().CreateDB(t.Context(), "trino", map[string]string{adbc.OptionKeyURI: srv.URL}, nil)
+		require.NoError(t, err)
+		return srv.queryPeer(t, db, sql)
+	}
+	assert.NotEqual(t, query("SELECT 1"), query("SELECT 2"))
+}
+
+func TestHTTPClientConflicts(t *testing.T) {
+	for _, params := range []string{"httpProxy=localhost:8080", "socksProxy=localhost:8080", "custom_client=test&SSLVerification=NONE"} {
+		_, err := trino.NewTrinoDBFactory().CreateDB(t.Context(), "trino", map[string]string{adbc.OptionKeyURI: "https://localhost?" + params}, nil)
+		require.ErrorContains(t, err, "cannot be combined", params)
+	}
 }
 
 func TestHTTPHeaders(t *testing.T) {
