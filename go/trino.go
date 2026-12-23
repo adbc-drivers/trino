@@ -20,6 +20,7 @@ import (
 	"database/sql/driver"
 	"errors"
 	"fmt"
+	"math"
 	"math/big"
 	"reflect"
 	"regexp"
@@ -81,6 +82,25 @@ func (m *trinoTypeConverter) ConvertRawColumnType(colType sqlwrapper.ColumnType)
 	typeName := intervalTypeFamily(colType.DatabaseTypeName)
 	var arrowType arrow.DataType
 	switch typeName {
+	case "TIME WITH TIME ZONE":
+		// Keep the opaque Arrow type and raw database/sql precision and scale.
+		dt, nullable, metadata, err := m.DefaultTypeConverter.ConvertRawColumnType(colType)
+		if err != nil || colType.Precision == nil || *colType.Precision == math.MaxInt64 {
+			return dt, nullable, metadata, err
+		}
+
+		// Trino reports fractional digits as precision and includes a signed
+		// UTC offset in the displayed time.
+		digits := *colType.Precision
+		width := int64(len("HH:MM:SS+HH:MM"))
+		if digits > 0 {
+			width += 1 + digits
+		}
+		md := metadata.ToMap()
+		md[sqlwrapper.MetaKeyXDBCPrecision] = strconv.FormatInt(width, 10)
+		md[sqlwrapper.MetaKeyXDBCScale] = strconv.FormatInt(digits, 10)
+		md[sqlwrapper.MetaKeyFractionalSecondsPrecision] = md[sqlwrapper.MetaKeyXDBCScale]
+		return dt, nullable, arrow.MetadataFrom(md), nil
 	case "TIMESTAMP", "TIMESTAMP WITH TIME ZONE":
 		ts := &arrow.TimestampType{Unit: arrow.Microsecond}
 		if colType.Precision != nil {

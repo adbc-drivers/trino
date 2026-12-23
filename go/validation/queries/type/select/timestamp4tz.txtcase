@@ -12,6 +12,11 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
+// part: metadata
+
+[tags]
+field-type-name = "timestamp with time zone"
+
 // part: setup_query
 
 CREATE TABLE test_timestamptz (

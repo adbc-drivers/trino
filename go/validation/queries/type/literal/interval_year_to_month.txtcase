@@ -15,8 +15,7 @@
 // part: metadata
 
 [tags]
-sql-type-name = "INTERVAL YEAR TO MONTH"
-field-type-name = "interval year(1) to month"
+sql-type-name = "INTERVAL YEAR(1) TO MONTH"
 
 // part: query
 
