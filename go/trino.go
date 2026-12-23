@@ -333,7 +333,7 @@ func (ins *trinoTimestampInserter) AppendValue(sqlValue any) error {
 
 	ts, err := arrow.TimestampFromTime(t, ins.unit)
 	if err != nil {
-		return adbc.Error{Code: adbc.StatusInvalidData, Msg: err.Error()}
+		return adbc.Error{Code: adbc.StatusInvalidData, Msg: "[trino] could not convert timestamp: " + err.Error()}
 	}
 	ins.builder.Append(ts)
 	return nil

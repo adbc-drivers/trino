@@ -728,12 +728,14 @@ func (s *TrinoTests) TestTimestampRange() {
 			rdr, _, err := s.stmt.ExecuteQuery(s.ctx)
 			s.Require().NoError(err)
 			s.Require().NotNil(rdr)
+			defer rdr.Release()
 
 			if tc.wantErr {
 				s.False(rdr.Next())
 				var adbcErr adbc.Error
 				s.Require().ErrorAs(rdr.Err(), &adbcErr)
 				s.Equal(adbc.StatusInvalidData, adbcErr.Code)
+				s.Contains(adbcErr.Msg, "[trino] could not convert timestamp: ")
 				s.Contains(adbcErr.Msg, "out of range")
 			} else {
 				s.Require().True(rdr.Next(), "no record, error? %s", rdr.Err())
@@ -747,7 +749,6 @@ func (s *TrinoTests) TestTimestampRange() {
 				s.False(rdr.Next())
 				s.NoError(rdr.Err())
 			}
-			rdr.Release()
 
 			// An out-of-range value must not prevent reusing the statement.
 			s.Require().NoError(s.stmt.SetSqlQuery(s.ctx, "SELECT 1"))
