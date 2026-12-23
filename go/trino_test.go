@@ -519,6 +519,8 @@ func (s *TrinoTests) TestFieldMetadata() {
 	s.Require().NoError(s.stmt.SetSqlQuery(s.ctx, `
 		SELECT CAST(NULL AS TIMESTAMP(0)) AS ts,
 		       CAST(NULL AS TIMESTAMP(9) WITH TIME ZONE) AS tz,
+		       TIME '12:34:56+05:30' AS zoned_time,
+		       TIME '12:34:56.123456-04:00' AS zoned_time_us,
 		       CAST(NULL AS DECIMAL(7, 3)) AS amount,
 		       CAST(NULL AS INTERVAL DAY(3) TO SECOND(6)) AS duration`))
 	rdr, _, err := s.stmt.ExecuteQuery(s.ctx)
@@ -528,6 +530,11 @@ func (s *TrinoTests) TestFieldMetadata() {
 	for i, expected := range []map[string]string{
 		{"TRINO:type": "timestamp", "XDBC:precision": "19", "XDBC:scale": "0", "sql.fractional_seconds_precision": "0"},
 		{"TRINO:type": "timestamp with time zone", "XDBC:precision": "29", "XDBC:scale": "9", "sql.fractional_seconds_precision": "9"},
+		{"TRINO:type": "time with time zone", "XDBC:precision": "14", "XDBC:scale": "0", "sql.fractional_seconds_precision": "0"},
+		{
+			"TRINO:type": "time with time zone", "XDBC:precision": "21", "XDBC:scale": "6",
+			"sql.fractional_seconds_precision": "6", "sql.precision": "6", "sql.scale": "0",
+		},
 		{"TRINO:type": "decimal", "XDBC:precision": "7", "XDBC:scale": "3", "sql.precision": "7", "sql.scale": "3"},
 		{"TRINO:type": "interval day(3) to second(6)", "XDBC:precision": "3", "XDBC:scale": "6", "sql.fractional_seconds_precision": "6"},
 	} {
