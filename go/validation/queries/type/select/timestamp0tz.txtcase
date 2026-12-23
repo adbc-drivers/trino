@@ -15,7 +15,6 @@
 // part: metadata
 
 [tags]
-sql-type-name = "timestamp(0) with time zone"
 field-type-name = "timestamp with time zone"
 
 // part: setup_query

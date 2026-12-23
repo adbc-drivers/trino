@@ -15,7 +15,7 @@
 // part: metadata
 
 [tags]
-sql-type-name = "double"
+sql-type-name = "DOUBLE"
 
 // part: bind_query
 

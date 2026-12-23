@@ -15,7 +15,7 @@
 // part: metadata
 
 [tags]
-sql-type-name = "uuid"
+sql-type-name = "UUID"
 
 // part: query
 

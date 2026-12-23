@@ -17,4 +17,4 @@
 skip = "Negative scales are not supported"
 
 [tags]
-sql-type-name = "decimal"
+sql-type-name = "DECIMAL"

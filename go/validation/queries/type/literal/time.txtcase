@@ -12,11 +12,6 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
-// part: metadata
-
-[tags]
-sql-type-name = "time"
-
 // part: query
 
 SELECT CAST('13:45:31.123456' AS TIME(6)) AS res

@@ -15,7 +15,6 @@
 // part: metadata
 
 [tags]
-sql-type-name = "timestamp(p) with time zone (4 <= p <= 6)"
 field-type-name = "timestamp with time zone"
 
 // part: setup_query

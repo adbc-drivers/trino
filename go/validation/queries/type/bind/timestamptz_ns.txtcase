@@ -15,4 +15,4 @@
 // part: metadata
 
 [tags]
-sql-type-name = "timestamp with time zone"
+field-type-name = "timestamp with time zone"

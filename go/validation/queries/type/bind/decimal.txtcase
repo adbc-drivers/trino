@@ -17,7 +17,7 @@
 sort-keys = []
 
 [tags]
-sql-type-name = "decimal"
+sql-type-name = "DECIMAL"
 
 // part: query
 

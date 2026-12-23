@@ -18,7 +18,7 @@
 // part: metadata
 
 [tags]
-sql-type-name = "varchar"
+sql-type-name = "VARCHAR"
 
 [setup.statement.options]
 "adbc.statement.ingest.batch_size" = "2"

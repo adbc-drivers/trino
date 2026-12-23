@@ -15,5 +15,4 @@
 // part: metadata
 
 [tags]
-sql-type-name = "timestamp(p) (1 <= p <= 3)"
 field-type-name = "timestamp"

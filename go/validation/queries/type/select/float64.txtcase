@@ -15,4 +15,4 @@
 // part: metadata
 
 [tags]
-sql-type-name = "double"
+sql-type-name = "DOUBLE"

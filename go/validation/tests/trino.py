@@ -12,6 +12,7 @@
 # See the License for the specific language governing permissions and
 # limitations under the License.
 
+import functools
 import re
 from pathlib import Path
 
@@ -66,6 +67,22 @@ class TrinoQuirks(model.DriverQuirks):
     @property
     def queries_paths(self) -> tuple[Path]:
         return (Path(__file__).parent.parent / "queries",)
+
+    @functools.cached_property
+    def query_set(self) -> model.QuerySet:
+        # Keep SQL labels uppercase for the docs. Unless a case specifies a
+        # field name, expect the lowercase SQL type name in TRINO:type.
+        queries = super().query_set.queries.copy()
+        for name, query in queries.items():
+            tags = query.metadata().tags
+            if tags.field_type_name is None and tags.sql_type_name:
+                override = {"tags": {"field-type-name": tags.sql_type_name.lower()}}
+                queries[name] = model.Query(
+                    name=name,
+                    query=query.query,
+                    metadata_paths=[override, *(query.metadata_paths or [])],
+                )
+        return model.QuerySet(queries=queries)
 
     def bind_parameter(self, index: int) -> str:
         return "?"

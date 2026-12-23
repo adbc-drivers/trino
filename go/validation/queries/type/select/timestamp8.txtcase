@@ -15,7 +15,6 @@
 // part: metadata
 
 [tags]
-sql-type-name = "timestamp(p) (7 <= p <= 9)"
 field-type-name = "timestamp"
 
 // part: setup_query

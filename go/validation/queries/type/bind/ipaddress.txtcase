@@ -20,7 +20,7 @@ sort-keys = [["res", "ascending"]]
 drop = "test_ipaddress"
 
 [tags]
-sql-type-name = "ipaddress"
+sql-type-name = "IPADDRESS"
 
 // part: setup_query
 

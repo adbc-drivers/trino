@@ -18,7 +18,7 @@
 drop = "test_uuid"
 
 [tags]
-sql-type-name = "uuid"
+sql-type-name = "UUID"
 
 // part: setup_query
 

@@ -15,5 +15,4 @@
 // part: metadata
 
 [tags]
-sql-type-name = "timestamp(0)"
 field-type-name = "timestamp"
