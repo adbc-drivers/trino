@@ -74,107 +74,52 @@ func intervalTypeFamily(typeName string) string {
 	}
 }
 
-// ConvertRawColumnType implements TypeConverter with Trino-specific enhancements
+// ConvertRawColumnType implements TypeConverter with Trino-specific enhancements.
 func (m *trinoTypeConverter) ConvertRawColumnType(colType sqlwrapper.ColumnType) (arrow.DataType, bool, arrow.Metadata, error) {
-	// Handle Trino-specific type mappings first
-	typeName := intervalTypeFamily(colType.DatabaseTypeName)
-
-	// trino go client does not provide clean way to get nullability so assume every column is always nullable
+	// The Trino protocol does not report column nullability.
 	colType.Nullable = true
-
+	typeName := intervalTypeFamily(colType.DatabaseTypeName)
+	var arrowType arrow.DataType
 	switch typeName {
 	case "TIMESTAMP", "TIMESTAMP WITH TIME ZONE":
-		// Try to get precision from Precision field (which represents fractional seconds precision)
-		var timestampType arrow.DataType
-		metadataMap := map[string]string{
-			sqlwrapper.MetaKeyDatabaseTypeName: colType.DatabaseTypeName,
-			sqlwrapper.MetaKeyColumnName:       colType.Name,
-		}
-
+		ts := &arrow.TimestampType{Unit: arrow.Microsecond}
 		if colType.Precision != nil {
-			// precision represents fractional seconds digits (0-9)
-			precision := *colType.Precision
-			metadataMap[sqlwrapper.MetaKeyFractionalSecondsPrecision] = fmt.Sprintf("%d", precision)
-			timeUnit := convertPrecisionToTimeUnit(precision)
-			timestampType = &arrow.TimestampType{Unit: timeUnit}
-		} else {
-			// No precision info available, default to microseconds (most common)
-			timestampType = &arrow.TimestampType{Unit: arrow.Microsecond}
+			ts.Unit = convertPrecisionToTimeUnit(*colType.Precision)
 		}
-
 		if typeName == "TIMESTAMP WITH TIME ZONE" {
-			timestampType.(*arrow.TimestampType).TimeZone = "UTC"
+			ts.TimeZone = "UTC"
+			// Both timestamp types use the same fractional precision. Ask
+			// sqlwrapper for timestamp metadata, then restore the native name.
+			nativeName := colType.DatabaseTypeName
+			colType.DatabaseTypeName = "TIMESTAMP"
+			md := m.FieldMetadata(colType).ToMap()
+			md[sqlwrapper.MetaKeyDatabaseTypeName] = nativeName
+			md["TRINO:type"] = strings.ToLower(nativeName)
+			return ts, colType.Nullable, arrow.MetadataFrom(md), nil
 		}
-
-		metadata := arrow.MetadataFrom(metadataMap)
-		return timestampType, colType.Nullable, metadata, nil
+		arrowType = ts
 	case "REAL":
-		// Trino uses REAL for float32/single precision
-		metadata := arrow.MetadataFrom(map[string]string{
-			sqlwrapper.MetaKeyDatabaseTypeName: colType.DatabaseTypeName,
-			sqlwrapper.MetaKeyColumnName:       colType.Name,
-		})
-		return arrow.PrimitiveTypes.Float32, colType.Nullable, metadata, nil
-	case "INTERVAL YEAR TO MONTH":
-		// Trino's INTERVAL YEAR TO MONTH is returned as a string (e.g., "2-6" for 2 years 6 months)
-		// Map to Arrow's MonthDayNanoInterval (with days=0, nanoseconds=0) since PyArrow doesn't have year-month interval support
-		metadataMap := map[string]string{
-			sqlwrapper.MetaKeyDatabaseTypeName: colType.DatabaseTypeName,
-			sqlwrapper.MetaKeyColumnName:       colType.Name,
+		arrowType = arrow.PrimitiveTypes.Float32
+	case "INTERVAL YEAR TO MONTH", "INTERVAL DAY TO SECOND":
+		arrowType = arrow.FixedWidthTypes.MonthDayNanoInterval
+		if typeName == "INTERVAL DAY TO SECOND" && colType.Scale != nil {
+			// Trino reports leading-field precision in Precision and fractional
+			// seconds in Scale. Preserve the existing fractional seconds key.
+			md := m.FieldMetadata(colType).ToMap()
+			md[sqlwrapper.MetaKeyFractionalSecondsPrecision] = strconv.FormatInt(*colType.Scale, 10)
+			return arrowType, colType.Nullable, arrow.MetadataFrom(md), nil
 		}
-
-		metadata := arrow.MetadataFrom(metadataMap)
-		return arrow.FixedWidthTypes.MonthDayNanoInterval, colType.Nullable, metadata, nil
-	case "INTERVAL DAY TO SECOND":
-		// Trino's INTERVAL DAY TO SECOND is returned as a string (e.g., "1 23:59:59.999" for 1 day 23:59:59.999)
-		// Map to Arrow's MonthDayNanoInterval (with months=0)
-		metadataMap := map[string]string{
-			sqlwrapper.MetaKeyDatabaseTypeName: colType.DatabaseTypeName,
-			sqlwrapper.MetaKeyColumnName:       colType.Name,
-		}
-
-		if colType.Scale != nil {
-			// The client reports leading-field precision in Precision and
-			// fractional-second precision in Scale for parametric intervals.
-			metadataMap[sqlwrapper.MetaKeyFractionalSecondsPrecision] = fmt.Sprintf("%d", *colType.Scale)
-		}
-
-		metadata := arrow.MetadataFrom(metadataMap)
-		return arrow.FixedWidthTypes.MonthDayNanoInterval, colType.Nullable, metadata, nil
 	case "IPADDRESS":
-		// Trino's IPADDRESS type stores IPv4 and IPv6 addresses
-		// Returned as string representation (e.g., "192.168.1.1", "::1", "2001:db8::1")
-		// Arrow doesn't have a native IP address type, so map to string
-		metadataMap := map[string]string{
-			sqlwrapper.MetaKeyDatabaseTypeName: colType.DatabaseTypeName,
-			sqlwrapper.MetaKeyColumnName:       colType.Name,
-		}
-
-		metadata := arrow.MetadataFrom(metadataMap)
-		return arrow.BinaryTypes.String, colType.Nullable, metadata, nil
+		arrowType = arrow.BinaryTypes.String
 	case "UUID":
-		// Trino's UUID type represents universally unique identifiers (RFC 4122)
-		// Returned as string representation in standard format (e.g., "12151fd2-7586-11e9-8f9e-2a86e4085a59")
-		// Arrow doesn't have a native UUID type, so map to string
-		metadataMap := map[string]string{
-			sqlwrapper.MetaKeyDatabaseTypeName: colType.DatabaseTypeName,
-			sqlwrapper.MetaKeyColumnName:       colType.Name,
+		arrowType = extensions.NewUUIDType()
+	default:
+		arrowType = scanTypeToListMap[colType.ScanType]
+		if arrowType == nil {
+			return m.DefaultTypeConverter.ConvertRawColumnType(colType)
 		}
-
-		metadata := arrow.MetadataFrom(metadataMap)
-		return extensions.NewUUIDType(), colType.Nullable, metadata, nil
 	}
-
-	if listType := scanTypeToListMap[colType.ScanType]; listType != nil {
-		metadata := arrow.MetadataFrom(map[string]string{
-			sqlwrapper.MetaKeyDatabaseTypeName: colType.DatabaseTypeName,
-			sqlwrapper.MetaKeyColumnName:       colType.Name,
-		})
-		return listType, colType.Nullable, metadata, nil
-	}
-
-	// For all other types, fall back to default conversion
-	return m.DefaultTypeConverter.ConvertRawColumnType(colType)
+	return arrowType, colType.Nullable, m.FieldMetadata(colType), nil
 }
 
 // Integer arrays keep their int64 Arrow representation even when the client
