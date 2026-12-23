@@ -41,17 +41,15 @@ func isNestedTypeName(signature string) bool {
 	return false
 }
 
-// database/sql only exposes the full type signature as text. Split at the
-// current level, keeping nested signatures and quoted ROW names intact.
-func typeArguments(signature string) (string, []string, error) {
-	base, args, ok := strings.Cut(signature, "(")
-	if !ok || !strings.HasSuffix(args, ")") {
+// parseTypeArguments returns the base type name and top-level type arguments.
+func parseTypeArguments(signature string) (base string, args []string, err error) {
+	base, rawArgs, ok := strings.Cut(signature, "(")
+	if !ok || !strings.HasSuffix(rawArgs, ")") {
 		return "", nil, fmt.Errorf("invalid Trino type %q", signature)
 	}
-	args = strings.TrimSuffix(args, ")")
-	var parts []string
+	rawArgs = strings.TrimSuffix(rawArgs, ")")
 	depth, start, quoted := 0, 0, false
-	for i, c := range args {
+	for i, c := range rawArgs {
 		switch {
 		case c == '"':
 			quoted = !quoted
@@ -64,23 +62,24 @@ func typeArguments(signature string) (string, []string, error) {
 				return "", nil, fmt.Errorf("unmatched ')' in %q", signature)
 			}
 		case c == ',' && depth == 0:
-			parts = append(parts, strings.TrimSpace(args[start:i]))
+			args = append(args, strings.TrimSpace(rawArgs[start:i]))
 			start = i + 1
 		}
 	}
 	if quoted || depth != 0 {
 		return "", nil, fmt.Errorf("unterminated type or field name in %q", signature)
 	}
-	parts = append(parts, strings.TrimSpace(args[start:]))
-	if slices.Contains(parts, "") {
+	args = append(args, strings.TrimSpace(rawArgs[start:]))
+	if slices.Contains(args, "") {
 		return "", nil, fmt.Errorf("empty type argument in %q", signature)
 	}
-	return strings.ToUpper(base), parts, nil
+	return strings.ToUpper(base), args, nil
 }
 
 var quotedField = regexp.MustCompile(`^"((?:[^"]|"")*)"\s+(.+)$`)
 
-func rowField(arg string, index int) (string, string) {
+// rowField returns the field name and type, assigning field<i> to anonymous fields.
+func rowField(arg string, index int) (name, fieldType string) {
 	if match := quotedField.FindStringSubmatch(arg); match != nil {
 		return strings.ReplaceAll(match[1], `""`, `"`), match[2]
 	}
@@ -99,7 +98,7 @@ func (m *trinoTypeConverter) containerField(name, signature string) (arrow.Field
 		sqlwrapper.MetaKeyColumnName:       name,
 		sqlwrapper.MetaKeyDatabaseTypeName: signature,
 	})}
-	base, args, err := typeArguments(signature)
+	base, args, err := parseTypeArguments(signature)
 	if err != nil {
 		return arrow.Field{}, err
 	}
