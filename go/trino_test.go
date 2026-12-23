@@ -724,6 +724,7 @@ func (s *TrinoTests) TestTimestampRange() {
 		query    string
 		wantErr  bool
 		wantTime time.Time
+		wantZone string
 	}{
 		{
 			name:     "maximum nanosecond timestamp",
@@ -736,9 +737,10 @@ func (s *TrinoTests) TestTimestampRange() {
 			wantErr: true,
 		},
 		{
-			name:    "zoned timestamp above nanosecond range",
-			query:   "SELECT CAST('9999-12-31 23:59:59.9999999 UTC' AS timestamp(7) with time zone)",
-			wantErr: true,
+			name:     "zoned timestamp above nanosecond range",
+			wantZone: "UTC",
+			query:    "SELECT CAST('9999-12-31 23:59:59.9999999 UTC' AS timestamp(7) with time zone)",
+			wantErr:  true,
 		},
 		{
 			name:    "naive timestamp below nanosecond range",
@@ -747,6 +749,7 @@ func (s *TrinoTests) TestTimestampRange() {
 		},
 		{
 			name:     "zoned timestamp with nonzero offset",
+			wantZone: "UTC",
 			query:    "SELECT CAST('2023-05-15 13:45:30.123456789 +05:30' AS timestamp(9) with time zone)",
 			wantTime: time.Date(2023, 5, 15, 8, 15, 30, 123456789, time.UTC),
 		},
@@ -760,12 +763,17 @@ func (s *TrinoTests) TestTimestampRange() {
 			s.Require().NotNil(rdr)
 			defer rdr.Release()
 
+			tsType := rdr.Schema().Field(0).Type.(*arrow.TimestampType)
+			s.Equal(arrow.Nanosecond, tsType.Unit)
+			s.Equal(tc.wantZone, tsType.TimeZone)
 			if tc.wantErr {
 				s.False(rdr.Next())
 				var adbcErr adbc.Error
 				s.Require().ErrorAs(rdr.Err(), &adbcErr)
 				s.Equal(adbc.StatusInvalidData, adbcErr.Code)
-				s.Contains(adbcErr.Msg, "[trino] could not convert timestamp: ")
+				if tc.wantZone == "" {
+					s.Contains(adbcErr.Msg, "[trino] could not convert timestamp: ")
+				}
 				s.Contains(adbcErr.Msg, "out of range")
 			} else {
 				s.Require().True(rdr.Next(), "no record, error? %s", rdr.Err())
@@ -773,8 +781,6 @@ func (s *TrinoTests) TestTimestampRange() {
 				s.Require().NotNil(rec)
 				s.Require().Equal(int64(1), rec.NumRows())
 				col := rec.Column(0).(*array.Timestamp)
-				tsType := col.DataType().(*arrow.TimestampType)
-				s.Equal(arrow.Nanosecond, tsType.Unit)
 				s.Equal(tc.wantTime, col.Value(0).ToTime(tsType.Unit))
 				s.False(rdr.Next())
 				s.NoError(rdr.Err())

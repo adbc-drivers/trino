@@ -168,11 +168,15 @@ func (m *trinoTypeConverter) CreateInserter(field *arrow.Field, builder array.Bu
 	// Check for Trino-specific types first
 	switch fieldType := field.Type.(type) {
 	case *arrow.TimestampType:
-		return &trinoTimestampInserter{
-			builder:  builder.(*array.TimestampBuilder),
-			unit:     fieldType.Unit,
-			timeZone: fieldType.TimeZone,
-		}, nil
+		// Handle Trino's timezone-naive TIMESTAMP specially
+		if fieldType.TimeZone == "" {
+			return &trinoTimestampInserter{
+				builder: builder.(*array.TimestampBuilder),
+				unit:    fieldType.Unit,
+			}, nil
+		}
+		// For timezone-aware timestamps, fall back to default
+		return m.DefaultTypeConverter.CreateInserter(field, builder)
 	case *arrow.BinaryType, *arrow.LargeBinaryType, *arrow.BinaryViewType, *arrow.FixedSizeBinaryType:
 		// Use custom binary inserter that handles base64 decoding from ConvertArrowToGo
 		return &trinoBinaryInserter{builder: builder.(array.BinaryLikeBuilder)}, nil
@@ -240,11 +244,10 @@ func unwrap(val any) (any, error) {
 	return val, nil
 }
 
-// trinoTimestampInserter handles Trino's TIMESTAMP and TIMESTAMP WITH TIME ZONE values.
+// trinoTimestampInserter handles Trino's timezone-naive TIMESTAMP specially
 type trinoTimestampInserter struct {
-	builder  *array.TimestampBuilder
-	unit     arrow.TimeUnit
-	timeZone string
+	builder *array.TimestampBuilder
+	unit    arrow.TimeUnit
 }
 
 func (ins *trinoTimestampInserter) AppendValue(sqlValue any) error {
@@ -262,21 +265,16 @@ func (ins *trinoTimestampInserter) AppendValue(sqlValue any) error {
 		return fmt.Errorf("expected time.Time for timestamp, got %T", sqlValue)
 	}
 
-	if ins.timeZone == "" {
-		// For Trino's naive timestamps, treat the time.Time as wall-clock time.
-		// Create a new time.Time in UTC with the same wall-clock values to
-		// preserve the naive semantics while matching Arrow's expectations.
-		t = time.Date(
-			t.Year(), t.Month(), t.Day(),
-			t.Hour(), t.Minute(), t.Second(), t.Nanosecond(),
-			time.UTC,
-		)
-	} else {
-		// For timezone-aware timestamps, preserve the absolute instant.
-		t = t.UTC()
-	}
+	// For Trino's naive timestamps, treat the time.Time as wall-clock time
+	// Create a new time.Time in UTC with the same wall-clock values
+	// This preserves the naive semantics while working with Arrow's expectations
+	naiveTime := time.Date(
+		t.Year(), t.Month(), t.Day(),
+		t.Hour(), t.Minute(), t.Second(), t.Nanosecond(),
+		time.UTC, // Force UTC to prevent timezone conversion
+	)
 
-	ts, err := arrow.TimestampFromTime(t, ins.unit)
+	ts, err := arrow.TimestampFromTime(naiveTime, ins.unit)
 	if err != nil {
 		return adbc.Error{Code: adbc.StatusInvalidData, Msg: "[trino] could not convert timestamp: " + err.Error()}
 	}
