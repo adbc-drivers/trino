@@ -30,6 +30,7 @@ import (
 	"strings"
 	"sync"
 	"testing"
+	"time"
 
 	"github.com/adbc-drivers/driverbase-go/driverbase"
 	"github.com/adbc-drivers/driverbase-go/testutil"
@@ -683,6 +684,80 @@ func (s *TrinoTests) TestSelect() {
 
 			s.False(rdr.Next())
 			s.NoError(rdr.Err())
+		})
+	}
+}
+
+func (s *TrinoTests) TestTimestampRange() {
+	cases := []struct {
+		name     string
+		query    string
+		wantErr  bool
+		wantTime time.Time
+	}{
+		{
+			name:     "maximum nanosecond timestamp",
+			query:    "SELECT TIMESTAMP '2262-04-11 23:47:16.854775807'",
+			wantTime: time.Date(2262, 4, 11, 23, 47, 16, 854775807, time.UTC),
+		},
+		{
+			name:    "naive timestamp above nanosecond range",
+			query:   "SELECT CAST('2262-04-12 00:00:00' AS timestamp(9))",
+			wantErr: true,
+		},
+		{
+			name:    "zoned timestamp above nanosecond range",
+			query:   "SELECT CAST('9999-12-31 23:59:59.9999999 UTC' AS timestamp(7) with time zone)",
+			wantErr: true,
+		},
+		{
+			name:    "naive timestamp below nanosecond range",
+			query:   "SELECT CAST('1677-09-21 00:00:00' AS timestamp(7))",
+			wantErr: true,
+		},
+		{
+			name:     "zoned timestamp with nonzero offset",
+			query:    "SELECT CAST('2023-05-15 13:45:30.123456789 +05:30' AS timestamp(9) with time zone)",
+			wantTime: time.Date(2023, 5, 15, 8, 15, 30, 123456789, time.UTC),
+		},
+	}
+
+	for _, tc := range cases {
+		s.Run(tc.name, func() {
+			s.Require().NoError(s.stmt.SetSqlQuery(s.ctx, tc.query))
+			rdr, _, err := s.stmt.ExecuteQuery(s.ctx)
+			s.Require().NoError(err)
+			s.Require().NotNil(rdr)
+
+			if tc.wantErr {
+				s.False(rdr.Next())
+				var adbcErr adbc.Error
+				s.Require().ErrorAs(rdr.Err(), &adbcErr)
+				s.Equal(adbc.StatusInvalidData, adbcErr.Code)
+				s.Contains(adbcErr.Msg, "out of range")
+			} else {
+				s.Require().True(rdr.Next(), "no record, error? %s", rdr.Err())
+				rec := rdr.RecordBatch()
+				s.Require().NotNil(rec)
+				s.Require().Equal(int64(1), rec.NumRows())
+				col := rec.Column(0).(*array.Timestamp)
+				tsType := col.DataType().(*arrow.TimestampType)
+				s.Equal(arrow.Nanosecond, tsType.Unit)
+				s.Equal(tc.wantTime, col.Value(0).ToTime(tsType.Unit))
+				s.False(rdr.Next())
+				s.NoError(rdr.Err())
+			}
+			rdr.Release()
+
+			// An out-of-range value must not prevent reusing the statement.
+			s.Require().NoError(s.stmt.SetSqlQuery(s.ctx, "SELECT 1"))
+			nextRdr, _, err := s.stmt.ExecuteQuery(s.ctx)
+			s.Require().NoError(err)
+			s.Require().NotNil(nextRdr)
+			defer nextRdr.Release()
+			s.Require().True(nextRdr.Next())
+			s.False(nextRdr.Next())
+			s.NoError(nextRdr.Err())
 		})
 	}
 }
