@@ -204,31 +204,32 @@ func (q *TrinoQuirks) DropTable(cnxn adbc.ConnectionWithContext, tblName string)
 }
 
 func (q *TrinoQuirks) SampleTableSchemaMetadata(tblName string, dt arrow.DataType) arrow.Metadata {
-	// Return metadata that matches what our Trino type converter actually returns
 	metadata := map[string]string{}
-
 	switch dt.ID() {
 	case arrow.INT32:
 		metadata["sql.column_name"] = "ints"
-		metadata["sql.database_type_name"] = "int"
-		metadata["sql.precision"] = "10"
-		metadata["sql.scale"] = "0"
+		metadata["sql.database_type_name"] = "INTEGER"
 	case arrow.INT64:
 		metadata["sql.column_name"] = "ints"
 		metadata["sql.database_type_name"] = "BIGINT"
 	case arrow.STRING:
 		metadata["sql.column_name"] = "strings"
 		metadata["sql.database_type_name"] = "VARCHAR"
+		metadata["sql.length"] = "255"
+		metadata["XDBC:precision"] = "255"
 	case arrow.FLOAT32:
 		metadata["sql.column_name"] = "floats"
-		metadata["sql.database_type_name"] = "float"
+		metadata["sql.database_type_name"] = "REAL"
 	case arrow.FLOAT64:
 		metadata["sql.column_name"] = "doubles"
-		metadata["sql.database_type_name"] = "double"
+		metadata["sql.database_type_name"] = "DOUBLE"
 	case arrow.BOOL:
 		metadata["sql.column_name"] = "bools"
-		metadata["sql.database_type_name"] = "tinyint"
+		metadata["sql.database_type_name"] = "BOOLEAN"
+	default:
+		return arrow.Metadata{}
 	}
+	metadata["TRINO:type"] = strings.ToLower(metadata["sql.database_type_name"])
 
 	return arrow.MetadataFrom(metadata)
 }
@@ -515,6 +516,27 @@ func (s *TrinoTests) TestIngestQueryId() {
 	s.Require().NoError(err)
 }
 
+func (s *TrinoTests) TestFieldMetadata() {
+	s.Require().NoError(s.stmt.SetSqlQuery(s.ctx, `
+		SELECT CAST(NULL AS TIMESTAMP(0)) AS ts,
+		       CAST(NULL AS TIMESTAMP(9) WITH TIME ZONE) AS tz,
+		       CAST(NULL AS DECIMAL(7, 3)) AS amount,
+		       CAST(NULL AS INTERVAL DAY(3) TO SECOND(6)) AS duration`))
+	rdr, _, err := s.stmt.ExecuteQuery(s.ctx)
+	s.Require().NoError(err)
+	defer rdr.Release()
+
+	for i, expected := range []map[string]string{
+		{"TRINO:type": "timestamp", "XDBC:precision": "19", "XDBC:scale": "0", "sql.fractional_seconds_precision": "0"},
+		{"TRINO:type": "timestamp with time zone", "XDBC:precision": "29", "XDBC:scale": "9", "sql.fractional_seconds_precision": "9"},
+		{"TRINO:type": "decimal", "XDBC:precision": "7", "XDBC:scale": "3", "sql.precision": "7", "sql.scale": "3"},
+		{"TRINO:type": "interval day(3) to second(6)", "XDBC:precision": "3", "XDBC:scale": "6", "sql.fractional_seconds_precision": "6"},
+	} {
+		field := rdr.Schema().Field(i)
+		s.Subset(field.Metadata.ToMap(), expected, "field %s", field.Name)
+	}
+}
+
 func (s *TrinoTests) TestSelect() {
 	// Drop table if it exists first, then create test table with basic Trino types
 	s.NoError(s.stmt.SetSqlQuery(s.ctx, `DROP TABLE IF EXISTS memory.default.test_types`))
@@ -557,6 +579,7 @@ func (s *TrinoTests) TestSelect() {
 					Metadata: arrow.MetadataFrom(map[string]string{
 						"sql.column_name":        "istrue",
 						"sql.database_type_name": "BOOLEAN",
+						"TRINO:type":             "boolean",
 					}),
 				},
 			}, nil),
@@ -573,6 +596,7 @@ func (s *TrinoTests) TestSelect() {
 					Metadata: arrow.MetadataFrom(map[string]string{
 						"sql.column_name":        "value",
 						"sql.database_type_name": "TINYINT",
+						"TRINO:type":             "tinyint",
 					}),
 				},
 			}, nil),
@@ -589,6 +613,7 @@ func (s *TrinoTests) TestSelect() {
 					Metadata: arrow.MetadataFrom(map[string]string{
 						"sql.column_name":        "theanswer",
 						"sql.database_type_name": "INTEGER",
+						"TRINO:type":             "integer",
 					}),
 				},
 			}, nil),
@@ -605,6 +630,7 @@ func (s *TrinoTests) TestSelect() {
 					Metadata: arrow.MetadataFrom(map[string]string{
 						"sql.column_name":        "theanswer",
 						"sql.database_type_name": "BIGINT",
+						"TRINO:type":             "bigint",
 					}),
 				},
 			}, nil),
@@ -621,6 +647,7 @@ func (s *TrinoTests) TestSelect() {
 					Metadata: arrow.MetadataFrom(map[string]string{
 						"sql.column_name":        "value",
 						"sql.database_type_name": "REAL",
+						"TRINO:type":             "real",
 					}),
 				},
 			}, nil),
@@ -637,6 +664,7 @@ func (s *TrinoTests) TestSelect() {
 					Metadata: arrow.MetadataFrom(map[string]string{
 						"sql.column_name":        "value",
 						"sql.database_type_name": "DOUBLE",
+						"TRINO:type":             "double",
 					}),
 				},
 			}, nil),
@@ -653,7 +681,9 @@ func (s *TrinoTests) TestSelect() {
 					Metadata: arrow.MetadataFrom(map[string]string{
 						"sql.column_name":        "greeting",
 						"sql.database_type_name": "VARCHAR",
+						"TRINO:type":             "varchar",
 						"sql.length":             "100",
+						"XDBC:precision":         "100",
 					}),
 				},
 			}, nil),
