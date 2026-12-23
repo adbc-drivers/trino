@@ -1369,35 +1369,3 @@ func TestHTTPHeaderOptions(t *testing.T) {
 		})
 	}
 }
-
-func (s *TrinoTests) TestNestedResults() {
-	s.Require().NoError(s.stmt.SetSqlQuery(s.ctx, `
-        SELECT MAP(ARRAY['a', 'b'], ARRAY[1, 2]) AS m,
-               CAST(ROW(1, 'x') AS ROW(a INTEGER, b VARCHAR)) AS r,
-               ARRAY[ROW(1, 'x'), NULL] AS rows_array,
-               ROW(MAP(ARRAY[ARRAY['a', 'b']], ARRAY[ROW(1, ROW('x'))])) AS fallback,
-               ARRAY[1, 2] AS ints`))
-	reader, _, err := s.stmt.ExecuteQuery(s.ctx)
-	s.Require().NoError(err)
-	defer reader.Release()
-	s.Require().True(reader.Next(), reader.Err())
-	rec := reader.RecordBatch()
-	m := rec.Column(0).(*array.Map)
-	s.Equal("a", m.Keys().(*array.String).Value(0))
-	s.Equal("b", m.Keys().(*array.String).Value(1))
-	s.Equal([]int32{1, 2}, m.Items().(*array.Int32).Int32Values())
-	row := rec.Column(1).(*array.Struct)
-	s.Equal("a", row.DataType().(*arrow.StructType).Field(0).Name)
-	s.Equal("b", row.DataType().(*arrow.StructType).Field(1).Name)
-	s.Equal(int32(1), row.Field(0).(*array.Int32).Value(0))
-	s.Equal("x", row.Field(1).(*array.String).Value(0))
-	rows := rec.Column(2).(*array.List).ListValues().(*array.Struct)
-	s.Equal("field0", rows.DataType().(*arrow.StructType).Field(0).Name)
-	s.True(rows.IsNull(1))
-	fallback := rec.Column(3).(*array.Struct).Field(0).(array.ExtensionArray)
-	s.Equal("arrow.json", fallback.ExtensionType().ExtensionName())
-	s.JSONEq(`{"[a, b]":[1,["x"]]}`, fallback.Storage().(*array.String).Value(0))
-	s.Equal(arrow.ListOf(arrow.PrimitiveTypes.Int64), rec.Column(4).DataType())
-	s.False(reader.Next())
-	s.NoError(reader.Err())
-}

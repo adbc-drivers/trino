@@ -118,18 +118,6 @@ Year/month and day/time intervals, including parameterized interval types, are
 returned as Arrow month-day-nanosecond intervals. Fractional seconds beyond nine
 digits are truncated to nanoseconds.
 
-Trino `ARRAY`, `MAP` and `ROW` results map to Arrow lists, maps and structs.
-Anonymous row fields use zero-based names such as `field0` and `field1`.
-Integer arrays retain their `int64` element type.
-
-Trino sends map keys as strings. The driver converts them back to their
-declared types where possible. Maps with composite keys, unsupported key
-types or key precision beyond nanoseconds use `arrow.json` instead. Only
-the affected map becomes a JSON object. Its keys retain the text Trino
-sent, and any rows inside it become positional arrays. Different composite
-keys can have the same text representation, so the original keys cannot
-always be recovered.
-
 ## Options
 
 `trino.session_user`, `trino.impersonation_user`

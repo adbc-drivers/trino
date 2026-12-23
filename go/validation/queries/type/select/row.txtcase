@@ -14,20 +14,6 @@
 
 // part: metadata
 
-# Copyright (c) 2026 ADBC Drivers Contributors
-#
-# Licensed under the Apache License, Version 2.0 (the "License");
-# you may not use this file except in compliance with the License.
-# You may obtain a copy of the License at
-#
-#         http://www.apache.org/licenses/LICENSE-2.0
-#
-# Unless required by applicable law or agreed to in writing, software
-# distributed under the License is distributed on an "AS IS" BASIS,
-# WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
-# See the License for the specific language governing permissions and
-# limitations under the License.
-
 [setup]
 drop = "test_row"
 
@@ -38,17 +24,50 @@ sql-type-name = "ROW"
 
 CREATE TABLE test_row (
     idx INTEGER,
-    res ROW(a INTEGER, b VARCHAR)
+    res ROW(a INTEGER, b VARCHAR),
+    scalars ROW(flag BOOLEAN, amount DECIMAL(12, 3)),
+    collections ROW(nums ARRAY(INTEGER), counts MAP(VARCHAR, INTEGER)),
+    nested ROW(child ROW("item, id" INTEGER, "a""b" VARCHAR)),
+    anonymous_rows ARRAY(ROW(INTEGER, VARCHAR)),
+    fallback ROW(id INTEGER, entries MAP(ARRAY(VARCHAR), ROW(INTEGER, ROW(VARCHAR)))),
+    ints ARRAY(INTEGER)
 );
 
-INSERT INTO test_row VALUES (1, ROW(1, 'x'));
-INSERT INTO test_row VALUES (2, NULL);
-INSERT INTO test_row VALUES (3, ROW(NULL, 'y'));
-INSERT INTO test_row VALUES (4, ROW(NULL, NULL));
+INSERT INTO test_row VALUES (
+    1,
+    ROW(1, 'x'),
+    ROW(TRUE, CAST('123456789.123' AS DECIMAL(12, 3))),
+    ROW(ARRAY[1, NULL], MAP(ARRAY['a'], ARRAY[2])),
+    ROW(ROW(3, 'quoted')),
+    ARRAY[ROW(1, 'x'), NULL],
+    ROW(4, MAP(ARRAY[ARRAY['a', 'b']], ARRAY[ROW(1, ROW('x'))])),
+    ARRAY[1, 2]
+);
+INSERT INTO test_row VALUES (2, NULL, NULL, NULL, NULL, NULL, NULL, NULL);
+INSERT INTO test_row VALUES (
+    3,
+    ROW(NULL, 'y'),
+    ROW(FALSE, NULL),
+    ROW(ARRAY[], MAP()),
+    ROW(NULL),
+    ARRAY[],
+    ROW(5, MAP()),
+    ARRAY[]
+);
+INSERT INTO test_row VALUES (
+    4,
+    ROW(NULL, NULL),
+    ROW(NULL, CAST('-0.001' AS DECIMAL(12, 3))),
+    ROW(NULL, NULL),
+    ROW(ROW(NULL, NULL)),
+    ARRAY[ROW(NULL, 'y')],
+    ROW(NULL, NULL),
+    ARRAY[NULL]
+);
 
 // part: query
 
-SELECT res FROM test_row ORDER BY idx
+SELECT res, scalars, collections, nested, anonymous_rows, fallback, ints FROM test_row ORDER BY idx
 
 // part: expected_schema
 
@@ -63,13 +82,100 @@ SELECT res FROM test_row ORDER BY idx
                 {"name": "a", "format": "i", "flags": ["nullable"]},
                 {"name": "b", "format": "u", "flags": ["nullable"]}
             ]
+        },
+        {
+            "name": "scalars",
+            "format": "+s",
+            "flags": ["nullable"],
+            "children": [
+                {"name": "flag", "format": "b", "flags": ["nullable"]},
+                {"name": "amount", "format": "d:12,3,64", "flags": ["nullable"]}
+            ]
+        },
+        {
+            "name": "collections",
+            "format": "+s",
+            "flags": ["nullable"],
+            "children": [
+                {
+                    "name": "nums",
+                    "format": "+l",
+                    "flags": ["nullable"],
+                    "children": [
+                        {"name": "item", "format": "l", "flags": ["nullable"]}
+                    ]
+                },
+                {
+                    "name": "counts",
+                    "format": "+m",
+                    "flags": ["nullable"],
+                    "children": [
+                        {"name": "key", "format": "u"},
+                        {"name": "value", "format": "i", "flags": ["nullable"]}
+                    ]
+                }
+            ]
+        },
+        {
+            "name": "nested",
+            "format": "+s",
+            "flags": ["nullable"],
+            "children": [
+                {
+                    "name": "child",
+                    "format": "+s",
+                    "flags": ["nullable"],
+                    "children": [
+                        {"name": "item, id", "format": "i", "flags": ["nullable"]},
+                        {"name": "a\"b", "format": "u", "flags": ["nullable"]}
+                    ]
+                }
+            ]
+        },
+        {
+            "name": "anonymous_rows",
+            "format": "+l",
+            "flags": ["nullable"],
+            "children": [
+                {
+                    "name": "item",
+                    "format": "+s",
+                    "flags": ["nullable"],
+                    "children": [
+                        {"name": "field0", "format": "i", "flags": ["nullable"]},
+                        {"name": "field1", "format": "u", "flags": ["nullable"]}
+                    ]
+                }
+            ]
+        },
+        {
+            "name": "fallback",
+            "format": "+s",
+            "flags": ["nullable"],
+            "children": [
+                {"name": "id", "format": "i", "flags": ["nullable"]},
+                {
+                    "name": "entries",
+                    "format": "u",
+                    "flags": ["nullable"],
+                    "metadata": {"ARROW:extension:name": "arrow.json"}
+                }
+            ]
+        },
+        {
+            "name": "ints",
+            "format": "+l",
+            "flags": ["nullable"],
+            "children": [
+                {"name": "item", "format": "l", "flags": ["nullable"]}
+            ]
         }
     ]
 }
 
 // part: expected
 
-{"res": {"a": 1, "b": "x"}}
-{"res": null}
-{"res": {"a": null, "b": "y"}}
-{"res": {"a": null, "b": null}}
+{"res": {"a": 1, "b": "x"}, "scalars": {"flag": true, "amount": "123456789.123"}, "collections": {"nums": [1, null], "counts": {"a": 2}}, "nested": {"child": {"item, id": 3, "a\"b": "quoted"}}, "anonymous_rows": [{"field0": 1, "field1": "x"}, null], "fallback": {"id": 4, "entries": "{\"[a, b]\":[1,[\"x\"]]}"}, "ints": [1, 2]}
+{"res": null, "scalars": null, "collections": null, "nested": null, "anonymous_rows": null, "fallback": null, "ints": null}
+{"res": {"a": null, "b": "y"}, "scalars": {"flag": false, "amount": null}, "collections": {"nums": [], "counts": {}}, "nested": {"child": null}, "anonymous_rows": [], "fallback": {"id": 5, "entries": "{}"}, "ints": []}
+{"res": {"a": null, "b": null}, "scalars": {"flag": null, "amount": "-0.001"}, "collections": {"nums": null, "counts": null}, "nested": {"child": {"item, id": null, "a\"b": null}}, "anonymous_rows": [{"field0": null, "field1": "y"}], "fallback": {"id": null, "entries": null}, "ints": [null]}

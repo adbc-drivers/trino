@@ -173,7 +173,7 @@ func (m *trinoTypeConverter) ConvertRawColumnType(colType sqlwrapper.ColumnType)
 		return listType, colType.Nullable, metadata, nil
 	}
 
-	if isContainer(typeName) {
+	if isNestedTypeName(typeName) {
 		field, err := m.containerField(colType.Name, colType.DatabaseTypeName)
 		return field.Type, true, field.Metadata, err
 	}
@@ -265,7 +265,7 @@ func (m *trinoTypeConverter) CreateInserter(field *arrow.Field, builder array.Bu
 	case *arrow.StructType:
 		return m.newRowInserter(fieldType, builder.(*array.StructBuilder))
 	case *extensions.JSONType:
-		if dbType, _ := field.Metadata.GetValue(sqlwrapper.MetaKeyDatabaseTypeName); isContainer(dbType) {
+		if dbType, _ := field.Metadata.GetValue(sqlwrapper.MetaKeyDatabaseTypeName); isNestedTypeName(dbType) {
 			return &containerJSONInserter{builder: builder}, nil
 		}
 		return m.DefaultTypeConverter.CreateInserter(field, builder)

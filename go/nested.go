@@ -32,7 +32,7 @@ import (
 	"github.com/trinodb/trino-go-client/trino"
 )
 
-func isContainer(signature string) bool {
+func isNestedTypeName(signature string) bool {
 	base, _, _ := strings.Cut(signature, "(")
 	switch strings.ToUpper(base) {
 	case "ARRAY", "MAP", "ROW":
@@ -167,7 +167,7 @@ var intervalScale = regexp.MustCompile(`SECOND\((?:[0-9]+,\s*)?([0-9]+)\)$`)
 var scalarParameters = regexp.MustCompile(`^(CHAR|VARCHAR|DECIMAL|TIME|TIMESTAMP)\(([0-9]+)(?:,\s*([0-9]+))?\)( WITH TIME ZONE)?$`)
 
 func (m *trinoTypeConverter) nestedField(name, signature string) (arrow.Field, error) {
-	if isContainer(signature) {
+	if isNestedTypeName(signature) {
 		return m.containerField(name, signature)
 	}
 	col := sqlwrapper.ColumnType{Name: name, DatabaseTypeName: signature}
