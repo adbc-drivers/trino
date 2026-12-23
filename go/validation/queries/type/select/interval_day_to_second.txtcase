@@ -18,8 +18,7 @@
 drop = "test_interval_day_to_second"
 
 [tags]
-sql-type-name = "INTERVAL DAY TO SECOND"
-field-type-name = "interval day(2) to second(6)"
+sql-type-name = "interval day(2) to second(6)"
 
 // part: setup_query
 

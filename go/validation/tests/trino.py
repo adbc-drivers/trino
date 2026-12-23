@@ -12,7 +12,6 @@
 # See the License for the specific language governing permissions and
 # limitations under the License.
 
-import functools
 import re
 from pathlib import Path
 
@@ -67,28 +66,6 @@ class TrinoQuirks(model.DriverQuirks):
     @property
     def queries_paths(self) -> tuple[Path]:
         return (Path(__file__).parent.parent / "queries",)
-
-    @functools.cached_property
-    def query_set(self) -> model.QuerySet:
-        # Trino reports canonical type names, without timestamp precision.
-        # Keep the SQL labels (including precision) for the generated docs.
-        queries = super().query_set.queries.copy()
-        for name, query in queries.items():
-            tags = query.metadata().tags
-            label = tags.field_type_name or tags.sql_type_name
-            if not isinstance(label, str):
-                continue
-            field_type = re.sub(r"^timestamp\(\d+\)", "timestamp", label.lower())
-            field_type = {"int": "integer", "double precision": "double"}.get(
-                field_type, field_type
-            )
-            override = {"tags": {"field-type-name": field_type}}
-            queries[name] = model.Query(
-                name=name,
-                query=query.query,
-                metadata_paths=[override, *(query.metadata_paths or [])],
-            )
-        return model.QuerySet(queries)
 
     def bind_parameter(self, index: int) -> str:
         return "?"

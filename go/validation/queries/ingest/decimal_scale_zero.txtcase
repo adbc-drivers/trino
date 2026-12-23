@@ -14,7 +14,7 @@
 
 // part: metadata
 [tags]
-sql-type-name = "DECIMAL"
+sql-type-name = "decimal"
 
 // part: input_schema
 

@@ -12,6 +12,12 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
+// part: metadata
+
+[tags]
+sql-type-name = "timestamp(p) with time zone (1 <= p <= 3)"
+field-type-name = "timestamp with time zone"
+
 // part: setup_query
 
 CREATE TABLE test_timestamptz (

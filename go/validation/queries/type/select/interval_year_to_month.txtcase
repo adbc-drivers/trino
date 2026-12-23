@@ -18,8 +18,7 @@
 drop = "test_interval_year_to_month"
 
 [tags]
-sql-type-name = "INTERVAL YEAR TO MONTH"
-field-type-name = "interval year(2) to month"
+sql-type-name = "interval year(2) to month"
 
 // part: setup_query
 
