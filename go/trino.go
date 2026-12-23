@@ -173,6 +173,11 @@ func (m *trinoTypeConverter) ConvertRawColumnType(colType sqlwrapper.ColumnType)
 		return listType, colType.Nullable, metadata, nil
 	}
 
+	if isNestedTypeName(typeName) {
+		field, err := m.containerField(colType.Name, colType.DatabaseTypeName)
+		return field.Type, true, field.Metadata, err
+	}
+
 	// For all other types, fall back to default conversion
 	return m.DefaultTypeConverter.ConvertRawColumnType(colType)
 }
@@ -255,9 +260,18 @@ func (m *trinoTypeConverter) CreateInserter(field *arrow.Field, builder array.Bu
 		default:
 			return nil, fmt.Errorf("unsupported interval type: %s", dbTypeName)
 		}
+	case *arrow.MapType:
+		return m.newMapInserter(fieldType, builder.(*array.MapBuilder))
+	case *arrow.StructType:
+		return m.newRowInserter(fieldType, builder.(*array.StructBuilder))
+	case *extensions.JSONType:
+		if dbType, _ := field.Metadata.GetValue(sqlwrapper.MetaKeyDatabaseTypeName); isNestedTypeName(dbType) {
+			return &containerJSONInserter{builder: builder}, nil
+		}
+		return m.DefaultTypeConverter.CreateInserter(field, builder)
 	case *arrow.ListType:
 		lb := builder.(*array.ListBuilder)
-		elemField := arrow.Field{Name: "item", Type: fieldType.Elem(), Nullable: true}
+		elemField := fieldType.ElemField()
 		childIns, err := m.CreateInserter(&elemField, lb.ValueBuilder())
 		if err != nil {
 			return nil, fmt.Errorf("failed to create child inserter for list: %w", err)
@@ -419,6 +433,7 @@ func (ins *yearToMonthIntervalInserter) AppendValue(sqlValue any) error {
 
 // parseYearToMonth parses "2-6" format (2 years 6 months) to MonthDayNanoInterval
 func parseYearToMonth(intervalStr string) (arrow.MonthDayNanoInterval, error) {
+	intervalStr, negative := strings.CutPrefix(intervalStr, "-")
 	parts := strings.Split(intervalStr, "-")
 	if len(parts) != 2 {
 		return arrow.MonthDayNanoInterval{}, fmt.Errorf("invalid YEAR TO MONTH format, expected 'Y-M'")
@@ -435,6 +450,9 @@ func parseYearToMonth(intervalStr string) (arrow.MonthDayNanoInterval, error) {
 	}
 
 	totalMonths := int32(years*12 + months)
+	if negative {
+		totalMonths = -totalMonths
+	}
 	return arrow.MonthDayNanoInterval{
 		Months:      totalMonths,
 		Days:        0,
@@ -529,6 +547,9 @@ func parseDayToSecond(intervalStr string) (arrow.MonthDayNanoInterval, error) {
 
 	// Convert time to total nanoseconds
 	timeNanos := int64(hours*3600+minutes*60+seconds)*1_000_000_000 + nanos
+	if strings.HasPrefix(parts[0], "-") {
+		timeNanos = -timeNanos
+	}
 
 	return arrow.MonthDayNanoInterval{
 		Months:      0,
