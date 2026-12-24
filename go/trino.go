@@ -294,7 +294,11 @@ func (ins *trinoTimestampInserter) AppendValue(sqlValue any) error {
 		time.UTC, // Force UTC to prevent timezone conversion
 	)
 
-	ins.builder.AppendTime(naiveTime)
+	ts, err := arrow.TimestampFromTime(naiveTime, ins.unit)
+	if err != nil {
+		return adbc.Error{Code: adbc.StatusInvalidData, Msg: "[trino] could not convert timestamp: " + err.Error()}
+	}
+	ins.builder.Append(ts)
 	return nil
 }
 
