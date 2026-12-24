@@ -37,6 +37,7 @@ import (
 	"github.com/apache/arrow-adbc/go/adbc"
 	"github.com/apache/arrow-go/v18/arrow"
 	"github.com/apache/arrow-go/v18/arrow/array"
+	"github.com/apache/arrow-go/v18/arrow/extensions"
 	"github.com/apache/arrow-go/v18/arrow/memory"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -203,31 +204,32 @@ func (q *TrinoQuirks) DropTable(cnxn adbc.ConnectionWithContext, tblName string)
 }
 
 func (q *TrinoQuirks) SampleTableSchemaMetadata(tblName string, dt arrow.DataType) arrow.Metadata {
-	// Return metadata that matches what our Trino type converter actually returns
 	metadata := map[string]string{}
-
 	switch dt.ID() {
 	case arrow.INT32:
 		metadata["sql.column_name"] = "ints"
-		metadata["sql.database_type_name"] = "int"
-		metadata["sql.precision"] = "10"
-		metadata["sql.scale"] = "0"
+		metadata["sql.database_type_name"] = "INTEGER"
 	case arrow.INT64:
 		metadata["sql.column_name"] = "ints"
 		metadata["sql.database_type_name"] = "BIGINT"
 	case arrow.STRING:
 		metadata["sql.column_name"] = "strings"
 		metadata["sql.database_type_name"] = "VARCHAR"
+		metadata["sql.length"] = "255"
+		metadata["XDBC:precision"] = "255"
 	case arrow.FLOAT32:
 		metadata["sql.column_name"] = "floats"
-		metadata["sql.database_type_name"] = "float"
+		metadata["sql.database_type_name"] = "REAL"
 	case arrow.FLOAT64:
 		metadata["sql.column_name"] = "doubles"
-		metadata["sql.database_type_name"] = "double"
+		metadata["sql.database_type_name"] = "DOUBLE"
 	case arrow.BOOL:
 		metadata["sql.column_name"] = "bools"
-		metadata["sql.database_type_name"] = "tinyint"
+		metadata["sql.database_type_name"] = "BOOLEAN"
+	default:
+		return arrow.Metadata{}
 	}
+	metadata["TRINO:type"] = strings.ToLower(metadata["sql.database_type_name"])
 
 	return arrow.MetadataFrom(metadata)
 }
@@ -556,6 +558,7 @@ func (s *TrinoTests) TestSelect() {
 					Metadata: arrow.MetadataFrom(map[string]string{
 						"sql.column_name":        "istrue",
 						"sql.database_type_name": "BOOLEAN",
+						"TRINO:type":             "boolean",
 					}),
 				},
 			}, nil),
@@ -572,6 +575,7 @@ func (s *TrinoTests) TestSelect() {
 					Metadata: arrow.MetadataFrom(map[string]string{
 						"sql.column_name":        "value",
 						"sql.database_type_name": "TINYINT",
+						"TRINO:type":             "tinyint",
 					}),
 				},
 			}, nil),
@@ -588,6 +592,7 @@ func (s *TrinoTests) TestSelect() {
 					Metadata: arrow.MetadataFrom(map[string]string{
 						"sql.column_name":        "theanswer",
 						"sql.database_type_name": "INTEGER",
+						"TRINO:type":             "integer",
 					}),
 				},
 			}, nil),
@@ -604,6 +609,7 @@ func (s *TrinoTests) TestSelect() {
 					Metadata: arrow.MetadataFrom(map[string]string{
 						"sql.column_name":        "theanswer",
 						"sql.database_type_name": "BIGINT",
+						"TRINO:type":             "bigint",
 					}),
 				},
 			}, nil),
@@ -620,6 +626,7 @@ func (s *TrinoTests) TestSelect() {
 					Metadata: arrow.MetadataFrom(map[string]string{
 						"sql.column_name":        "value",
 						"sql.database_type_name": "REAL",
+						"TRINO:type":             "real",
 					}),
 				},
 			}, nil),
@@ -636,6 +643,7 @@ func (s *TrinoTests) TestSelect() {
 					Metadata: arrow.MetadataFrom(map[string]string{
 						"sql.column_name":        "value",
 						"sql.database_type_name": "DOUBLE",
+						"TRINO:type":             "double",
 					}),
 				},
 			}, nil),
@@ -652,11 +660,141 @@ func (s *TrinoTests) TestSelect() {
 					Metadata: arrow.MetadataFrom(map[string]string{
 						"sql.column_name":        "greeting",
 						"sql.database_type_name": "VARCHAR",
+						"TRINO:type":             "varchar",
 						"sql.length":             "100",
+						"XDBC:precision":         "100",
 					}),
 				},
 			}, nil),
 			expected: `[{"greeting": "hello world"}, {"greeting": null}, {"greeting": "test string"}]`,
+		},
+		{
+			name:  "timestamp",
+			query: "SELECT TIMESTAMP '2024-01-02 03:04:05' AS ts",
+			schema: arrow.NewSchema([]arrow.Field{
+				{
+					Name:     "ts",
+					Type:     &arrow.TimestampType{Unit: arrow.Second},
+					Nullable: true,
+					Metadata: arrow.MetadataFrom(map[string]string{
+						"sql.column_name":                  "ts",
+						"sql.database_type_name":           "TIMESTAMP",
+						"sql.fractional_seconds_precision": "0",
+						"TRINO:type":                       "timestamp",
+						"XDBC:precision":                   "19",
+						"XDBC:scale":                       "0",
+					}),
+				},
+			}, nil),
+			expected: `[{"ts": "2024-01-02T03:04:05"}]`,
+		},
+		{
+			name:  "timestamp_with_time_zone",
+			query: "SELECT TIMESTAMP '2024-01-02 03:04:05.123456789 +02:00' AS tz",
+			schema: arrow.NewSchema([]arrow.Field{
+				{
+					Name:     "tz",
+					Type:     &arrow.TimestampType{Unit: arrow.Nanosecond, TimeZone: "UTC"},
+					Nullable: true,
+					Metadata: arrow.MetadataFrom(map[string]string{
+						"sql.column_name":                  "tz",
+						"sql.database_type_name":           "TIMESTAMP WITH TIME ZONE",
+						"sql.fractional_seconds_precision": "9",
+						"TRINO:type":                       "timestamp with time zone",
+						"XDBC:precision":                   "29",
+						"XDBC:scale":                       "9",
+					}),
+				},
+			}, nil),
+			expected: `[{"tz": "2024-01-02T01:04:05.123456789Z"}]`,
+		},
+		// The opaque string stores Go's time.Time representation, including the placeholder date.
+		{
+			name:  "time_with_time_zone",
+			query: "SELECT TIME '12:34:56+05:30' AS zoned_time",
+			schema: arrow.NewSchema([]arrow.Field{
+				{
+					Name:     "zoned_time",
+					Type:     extensions.NewOpaqueType(arrow.BinaryTypes.String, "TIME WITH TIME ZONE", "Trino"),
+					Nullable: true,
+					Metadata: arrow.MetadataFrom(map[string]string{
+						"sql.column_name":                  "zoned_time",
+						"sql.database_type_name":           "TIME WITH TIME ZONE",
+						"sql.precision":                    "0",
+						"sql.scale":                        "0",
+						"sql.fractional_seconds_precision": "0",
+						"TRINO:type":                       "time with time zone",
+						"XDBC:precision":                   "14",
+						"XDBC:scale":                       "0",
+					}),
+				},
+			}, nil),
+			expected: `[{"zoned_time": "0000-01-01 12:34:56 +0530 +0530"}]`,
+		},
+		{
+			name:  "time_with_time_zone_us",
+			query: "SELECT TIME '12:34:56.123456-04:00' AS zoned_time_us",
+			schema: arrow.NewSchema([]arrow.Field{
+				{
+					Name:     "zoned_time_us",
+					Type:     extensions.NewOpaqueType(arrow.BinaryTypes.String, "TIME WITH TIME ZONE", "Trino"),
+					Nullable: true,
+					Metadata: arrow.MetadataFrom(map[string]string{
+						"sql.column_name":                  "zoned_time_us",
+						"sql.database_type_name":           "TIME WITH TIME ZONE",
+						"sql.precision":                    "6",
+						"sql.scale":                        "0",
+						"sql.fractional_seconds_precision": "6",
+						"TRINO:type":                       "time with time zone",
+						"XDBC:precision":                   "21",
+						"XDBC:scale":                       "6",
+					}),
+				},
+			}, nil),
+			expected: `[{"zoned_time_us": "0000-01-01 12:34:56.123456 -0400 -0400"}]`,
+		},
+		{
+			name:  "decimal",
+			query: "SELECT CAST(123.456 AS DECIMAL(7, 3)) AS amount",
+			schema: arrow.NewSchema([]arrow.Field{
+				{
+					Name:     "amount",
+					Type:     &arrow.Decimal32Type{Precision: 7, Scale: 3},
+					Nullable: true,
+					Metadata: arrow.MetadataFrom(map[string]string{
+						"sql.column_name":        "amount",
+						"sql.database_type_name": "DECIMAL",
+						"sql.precision":          "7",
+						"sql.scale":              "3",
+						"TRINO:type":             "decimal",
+						"XDBC:precision":         "7",
+						"XDBC:scale":             "3",
+					}),
+				},
+			}, nil),
+			expected: `[{"amount": "123.456"}]`,
+		},
+		{
+			name:  "interval_day_to_second",
+			query: "SELECT CAST(INTERVAL '123 00:00:01.123456' DAY TO SECOND AS INTERVAL DAY(3) TO SECOND(6)) AS duration",
+			schema: arrow.NewSchema([]arrow.Field{
+				{
+					Name:     "duration",
+					Type:     arrow.FixedWidthTypes.MonthDayNanoInterval,
+					Nullable: true,
+					Metadata: arrow.MetadataFrom(map[string]string{
+						"sql.column_name":                  "duration",
+						"sql.database_type_name":           "INTERVAL DAY(3) TO SECOND(6)",
+						"sql.precision":                    "3",
+						"sql.scale":                        "6",
+						"sql.fractional_seconds_precision": "6",
+						"TRINO:type":                       "interval day(3) to second(6)",
+						"XDBC:precision":                   "3",
+						"XDBC:scale":                       "6",
+					}),
+				},
+			}, nil),
+			expected: `[{"duration": {"months": 0, "days": 123, "nanoseconds": 1123456000}}]`,
 		},
 	} {
 		s.Run(testCase.name, func() {

@@ -156,24 +156,7 @@ func (c *trinoConnectionImpl) GetTableSchema(ctx context.Context, catalog *strin
 	// Convert column types to Arrow fields using the existing type converter
 	fields := make([]arrow.Field, len(columnTypes))
 	for i, colType := range columnTypes {
-		wrappedColType := sqlwrapper.ColumnType{
-			Name:             colType.Name(),
-			DatabaseTypeName: colType.DatabaseTypeName(),
-			Nullable:         true, // Assume every column in always nullable since trino go client does not provide clean way to get nullability.
-			ScanType:         colType.ScanType(),
-		}
-
-		// Add precision and scale if available
-		if precision, scale, ok := colType.DecimalSize(); ok {
-			p, s := int64(precision), int64(scale)
-			wrappedColType.Precision = &p
-			wrappedColType.Scale = &s
-		} else if length, ok := colType.Length(); ok {
-			l := int64(length)
-			wrappedColType.Precision = &l
-		}
-
-		arrowType, nullable, metadata, err := typeConverter.ConvertRawColumnType(wrappedColType)
+		arrowType, nullable, metadata, err := sqlwrapper.ConvertColumnType(colType, typeConverter)
 		if err != nil {
 			return nil, c.ErrorHelper.WrapInternal(err, "failed to convert column type for %s", colType.Name())
 		}
